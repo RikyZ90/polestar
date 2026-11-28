@@ -49,7 +49,7 @@ local DEFAULTS = {
 	-- The dungeon tracker (UI/DungeonTracker.lua): inside a dungeon or raid
 	-- where you hold its quests; bossesAlone: also with none held (its bosses
 	-- only); compact: only what is left (open objectives, the next two bosses).
-	dungeon = panel(300, { combat = "show", instance = "show", enabled = true, bossesAlone = false, compact = false }),
+	dungeon = panel(300, { combat = "show", instance = "show", enabled = true, bossesAlone = false, compact = false, nativeObjectives = false }),
 	xp = { tickWidth = 2, tickColor = false, label = true, labelSize = 1, outline = true },
 	-- The guide window's journey (UI/JourneyPanel.lua): how many legs it lists, their numbers.
 	journey = { rows = 8, numbers = true },

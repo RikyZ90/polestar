@@ -50,6 +50,7 @@ Run.LOOT_MAX = 3
 local TRACKED = { party = true, raid = true }
 local key -- the instance the player is in
 local loot = {} -- the reminders, newest first
+local visitSince, visitDead
 
 local function C() return ns.Compat end
 local function now() return GetTime and GetTime() or 0 end
@@ -75,6 +76,8 @@ local function changed()
 end
 
 function Run.Key() return key end
+
+function Run.IsDefeated(order) return key ~= nil and state().dead[order] == true end
 
 local function itemCount(id)
 	return tonumber(C().GetItemCount(id)) or 0
@@ -117,8 +120,9 @@ local function prune(t)
 end
 
 function Run.Killed(boss, t)
-	if not (key and boss) then return end
+	if not (key and boss) or visitDead[boss.order] then return end
 	t = t or now()
+	visitDead[boss.order] = true
 	state().dead[boss.order] = true
 	for _, tie in ipairs(boss.quests or {}) do
 		local id, item = tie.id, tie.item
@@ -304,7 +308,7 @@ local function onDied()
 	local kind, _, _, _, _, id = strsplit("-", guid)
 	if kind ~= "Creature" then return end
 	local b = bossBy("npc", tonumber(id))
-	if b and not b.encounter and not state().dead[b.order] then Run.Killed(b) end
+	if b and not b.encounter then Run.Killed(b) end
 end
 
 local listening = false
@@ -321,14 +325,19 @@ local function where()
 	return Dungeons.ForMap(C().GetInstanceMapID())
 end
 
-local function check()
+local function check(copyChanged)
 	local was = key
 	key = where()
 	if key then
 		local s = state()
 		local St = ns.Maps and ns.Maps.GetInstanceStatus and ns.Maps.GetInstanceStatus()
-		local entered = St and St.run and St.run.entered or nil
-		if s.key ~= key or (entered and s.entered ~= entered) then
+		local run = St and St.run
+		local entered, since = run and run.entered, run and run.since
+		if key ~= was or since ~= visitSince then visitSince, visitDead = since, {} end
+		if copyChanged and s.key == key then
+			-- Keep kills observed before this visit's copy could be identified.
+			s.entered, s.dead = entered, visitDead
+		elseif s.key ~= key or (entered and s.entered ~= entered) then
 			s.key, s.entered, s.dead = key, entered, {}
 			loot = {}
 		end
@@ -340,16 +349,22 @@ local function check()
 	else
 		listen(false)
 		loot = {}
+		visitSince, visitDead = nil, nil
 	end
 	if was ~= key or key then changed() end
 end
-Run.Check = check
+function Run.Check() check() end
 
-ns.RegisterEvent("PLAYER_ENTERING_WORLD", check)
-ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", check)
-ns.RegisterEvent("ENCOUNTER_START", function()
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", Run.Check)
+ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", Run.Check)
+ns.On("INSTANCE_RUN_CHANGED", function() check(true) end)
+ns.RegisterEvent("ENCOUNTER_START", function(_, encounterID)
 	if not key then return end
-	if #loot > 0 then
+	local boss = bossBy("encounter", C().Readable(encounterID))
+	local s = state()
+	local pulledAgain = boss and s.dead[boss.order] and not visitDead[boss.order]
+	if pulledAgain then s.dead = visitDead end
+	if pulledAgain or #loot > 0 then
 		loot = {}
 		changed()
 	end

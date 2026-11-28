@@ -593,6 +593,9 @@ panelPage(DUNGEON, "dungeon", L["dungeon tracker"], {
 		{ kind = "toggle", key = "trackers.dungeon.bossesAlone", label = L["Without quests too"], new = "0.4.4", disabled = dungeonOff,
 			help = L["Also show it, with its bosses alone, in a dungeon where you hold none of its quests."],
 			search = "bosses, no quests, always, dungeon tracker" },
+		{ kind = "toggle", key = "trackers.dungeon.nativeObjectives", label = L["Boss checklist in All Objectives"], disabled = dungeonOff,
+			help = L["Show the boss checklist in the game's objective tracker in place of the dungeon panel. Your quest sections collapse below it. Click a boss to see its known drops."],
+			search = "blizzard, dungeon, objective tracker, boss, loot, checklist" },
 	},
 }, { minW = 220, maxW = 460, titleLabel = L["Heading size"], titleHelp = L["The size of the dungeon's name and the headings against Polestar's text size."] })
 

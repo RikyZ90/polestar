@@ -171,6 +171,72 @@ emit(R.Model().bossesDone)
 	assert.deepEqual(out, [true, 1]);
 });
 
+test('inside: identifying another copy of the dungeon keeps only kills observed on this visit', () => {
+	const [same, beforeSplit, split] = run(`
+local R, M, m = Polestar.Dungeons.Run, Polestar.Maps, stub.maps
+Polestar.Set("maps.instances", true)
+w.onQuest(914, { { text = "Gem of Cobrahn: 0/1", type = "item", required = 1 }, { text = "Gem of Anacondra: 0/1", type = "item", required = 1 } }, "Leaders of the Fang")
+local function target(guid)
+	w.units.target = guid
+	stub.fire("PLAYER_TARGET_CHANGED")
+end
+local function skumDied(zone)
+	CombatLogGetCurrentEventInfo = function() return 0, "UNIT_DIED", false, nil, nil, 0, 0, "Creature-0-1-43-" .. zone .. "-3674-000000AB" end
+	stub.fire("COMBAT_LOG_EVENT_UNFILTERED")
+end
+local function progress()
+	local model = R.Model()
+	local dead = {}
+	for _, boss in ipairs(model.bosses) do if boss.state == "dead" then dead[#dead + 1] = boss.name end end
+	return { dead = dead, runs = M.GetInstanceStatus().inHour }
+end
+m.enter(PAGE.name, PAGE.map)
+target("Creature-0-1-43-100-3671-000000AA")
+target("Creature-0-1-43-100-3674-000000AB")
+stub.fire("ENCOUNTER_END", 585, "Lady Anacondra", 1, 5, 1)
+skumDied(100)
+m.leave()
+m.jump(60)
+m.enter(PAGE.name, PAGE.map)
+target("Creature-0-1-43-100-3671-000000AC")
+target("Creature-0-1-43-100-3674-000000AD")
+emit(progress())
+
+m.leave()
+m.jump(60)
+m.enter(PAGE.name, PAGE.map)
+target("Creature-0-1-43-200-3669-000000BA")
+skumDied(200)
+stub.fire("ENCOUNTER_END", 586, "Lord Cobrahn", 1, 5, 1)
+emit(progress())
+local updates = 0
+Polestar.On("DUNGEON_RUN_CHANGED", function() updates = updates + 1 end)
+target("Creature-0-1-43-200-3674-000000BB")
+local result = progress()
+result.updates, result.loot = updates, R.Model().loot[1].item
+emit(result)
+`, { stubs: ['stub_world.lua', 'stub_maps.lua'] });
+	assert.deepEqual(same, { dead: ['Lady Anacondra', 'Skum'], runs: 1 });
+	assert.deepEqual(beforeSplit, { dead: ['Lady Anacondra', 'Lord Cobrahn', 'Skum'], runs: 1 });
+	assert.deepEqual(split, { dead: ['Lord Cobrahn', 'Skum'], runs: 2, updates: 1, loot: 9738 });
+});
+
+test('inside: a previously defeated boss being pulled again clears older checks even without a copy GUID', () => {
+	const out = run(`
+w.onQuest(914, { { text = "Gem of Cobrahn: 0/1", type = "item", required = 1 } }, "Leaders of the Fang")
+enter()
+local R = Polestar.Dungeons.Run
+stub.fire("ENCOUNTER_END", 585, "Lady Anacondra", 1, 5, 1)
+leave()
+enter()
+emit(R.IsDefeated(1))
+stub.fire("ENCOUNTER_END", 586, "Lord Cobrahn", 1, 5, 1)
+stub.fire("ENCOUNTER_START", 585, "Lady Anacondra", 1, 5)
+emit({ inherited = R.IsDefeated(1), observed = R.IsDefeated(2), done = R.Model().bossesDone })
+`);
+	assert.deepEqual(out, [true, { inherited: false, observed: true, done: 1 }]);
+});
+
 test('the tracker shows inside while the guide window waits out the dungeon, docks into the window when it is shown, and hides on leaving', () => {
 	const out = run(`
 w.onQuest(914, { { text = "Gem of Cobrahn: 0/1", type = "item", required = 1 }, { text = "Gem of Anacondra: 0/1", type = "item", required = 1 } }, "Leaders of the Fang")
@@ -186,17 +252,28 @@ local T = _G.PolestarDungeonTracker
 local GF = Polestar.UI.GuideFrame
 local F = _G.PolestarGuideFrame
 emit({ tracker = T and T:IsShown() or false, window = F and F:IsShown() or false })
+local native = Polestar.UI.DungeonObjectives
+native.IsActive = function() return true end
+Polestar.Fire("DUNGEON_OBJECTIVES_CHANGED", true)
+stub.advance(0.5)
+emit(T:IsShown())
 GF.ToggleInside()
 stub.advance(0.5)
 GF.Render()
+emit({ window = F:IsShown(), docked = not not GF.RegionShown("tracker") })
+native.IsActive = function() return false end
+Polestar.Fire("DUNGEON_OBJECTIVES_CHANGED", false)
+stub.advance(0.5)
 emit({ tracker = T:IsShown(), window = F:IsShown(), docked = GF.RegionShown("tracker") })
 leave()
 stub.advance(0.5)
 emit({ tracker = T:IsShown() })
 `);
 	assert.deepEqual(out[0], { tracker: true, window: false });
-	assert.deepEqual(out[1], { tracker: false, window: true, docked: true });
-	assert.deepEqual(out[2], { tracker: false });
+	assert.equal(out[1], false, 'native placement hides the floating panel');
+	assert.deepEqual(out[2], { window: true, docked: false });
+	assert.deepEqual(out[3], { tracker: false, window: true, docked: true });
+	assert.deepEqual(out[4], { tracker: false });
 });
 
 test('inside, the guide window hidden: a quest here used with an item in the bags puts it on the quest item button', () => {

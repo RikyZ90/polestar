@@ -241,6 +241,7 @@ local function observe(unit)
 		active.entered, active.since, active.zone = visit, visit, zone
 		zoneRead[active] = true
 		refreshDisplay()
+		ns.Fire("INSTANCE_RUN_CHANGED")
 	end
 end
 
